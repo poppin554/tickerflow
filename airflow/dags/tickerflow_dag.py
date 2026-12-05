@@ -1,62 +1,103 @@
+import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 from airflow.utils.trigger_rule import TriggerRule
+
+from tickerflow.config import load_settings
 from tickerflow.extract import fetch_quote_with_fallback, save_to_parquet
 from tickerflow.load import load_to_postgres
 from tickerflow.transform import get_pnl_report
-from tickerflow.config import load_settings
-logger = logging.getLogger(__name__)
-SYMBOLS = ["AAPL", "MSFT", "AMD"]
-settings = load_settings()
 
-def fetch_and_save(symbol, api_key):
-    quote = fetch_quote_with_fallback(symbol, api_key)
+logger = logging.getLogger(__name__)
+
+SYMBOLS = ["AAPL", "MSFT", "AMD"]
+FAILURE_LOG = Path(__file__).resolve().parent.parent / "logs" / "failures.jsonl"
+
+
+def record_failure(context):
+    """Append one JSON line per failed attempt so failures outlive the Airflow UI."""
+    ti = context.get("task_instance")
+    record = {
+        "dag_id": context["dag"].dag_id,
+        "task_id": ti.task_id if ti else None,
+        "run_id": context.get("run_id"),
+        "try_number": ti.try_number if ti else None,
+        "exception": str(context.get("exception")),
+        "logged_at": datetime.now(timezone.utc).isoformat(),
+    }
+    FAILURE_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with FAILURE_LOG.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record) + "\n")
+    logger.error("task failed: %s", json.dumps(record))
+
+
+def fetch_and_save(symbol: str):
+    settings = load_settings()  # read at run time, never at DAG parse time
+    quote = fetch_quote_with_fallback(symbol, settings.api_key)
     if not quote:
         return None  # genuine failure — nothing to save, XCom gets None
     quote["symbol_requested"] = symbol
     quote["fetched_at"] = datetime.now(timezone.utc).isoformat()
     return save_to_parquet([quote])
 
-def load_to_postgres_wrapper(**context):
-    task_ids =[f"fetch_quote_{s}" for s in SYMBOLS]
-    paths = context["ti"].xcom_pull(task_ids=task_ids)
-    paths = [p for p in paths if p is not None]
-    if not paths:
-        logger.info("No files to load, skipping.")
-        return
 
-    for path in paths:
-        load_to_postgres(path, settings.db_url)
-    
+def load_to_postgres_wrapper(**context):
+    task_ids = [f"fetch_quote_{s}" for s in SYMBOLS]
+    paths = [p for p in context["ti"].xcom_pull(task_ids=task_ids) if p]
+    if not paths:
+        raise ValueError(
+            f"no quotes landed this run ({len(SYMBOLS)} symbols attempted) — "
+            "failing instead of publishing a P&L over stale prices"
+        )
+
+    db_url = load_settings().db_url
+    rows = sum(load_to_postgres(path, db_url) for path in paths)
+    logger.info("run summary: files_loaded=%d rows_loaded=%d", len(paths), rows)
+    return rows
+
+
+def pnl_report(**context):
+    df = get_pnl_report(load_settings().db_url)
+    logger.info("run summary: pnl_positions=%d", len(df))
+    print(df)
+    return len(df)
+
 
 with DAG(
     dag_id="tickerflow_dag",
     start_date=datetime(2026, 8, 7),
     schedule="0 */6 * * *",
     catchup=False,
+    max_active_runs=1,
+    default_args={
+        "retries": 2,
+        "retry_delay": timedelta(minutes=2),
+        "on_failure_callback": record_failure,
+    },
 ) as dag:
 
-    fetch_tasks = []
-    for symbol in SYMBOLS:
-        t = PythonOperator(
+    fetch_tasks = [
+        PythonOperator(
             task_id=f"fetch_quote_{symbol}",
             python_callable=fetch_and_save,
-            op_kwargs={"symbol": symbol, "api_key": settings.api_key},  
+            op_kwargs={"symbol": symbol},
         )
-        fetch_tasks.append(t)
+        for symbol in SYMBOLS
+    ]
 
     postgres = PythonOperator(
         task_id="load_to_postgres",
         python_callable=load_to_postgres_wrapper,
-        trigger_rule=TriggerRule.ALL_DONE, 
+        trigger_rule=TriggerRule.ALL_DONE,
     )
 
     transform = PythonOperator(
         task_id="get_pnl_report",
-        python_callable=get_pnl_report,
-        op_kwargs={"db_url": settings.db_url},
+        python_callable=pnl_report,
     )
 
-    fetch_tasks >> postgres >> transform 
+    fetch_tasks >> postgres >> transform

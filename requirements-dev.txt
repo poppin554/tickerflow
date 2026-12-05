@@ -1,0 +1,2 @@
+# Test and lint tooling. Not installed in the runtime image.
+pytest==9.1.1

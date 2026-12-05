@@ -83,9 +83,14 @@ x-airflow-common:
     - ${AIRFLOW_PROJ_DIR:-.}/config:/opt/airflow/config
     - ${AIRFLOW_PROJ_DIR:-.}/plugins:/opt/airflow/plugins
     - ${AIRFLOW_PROJ_DIR:-.}/../src/tickerflow:/opt/airflow/tickerflow
+    # Parquet landing zone: save_to_parquet() writes to data/raw relative to CWD
+    # (/opt/airflow), so this has to exist or the raw fetch dies with the worker.
+    - ${AIRFLOW_PROJ_DIR:-.}/../data:/opt/airflow/data
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
     &airflow-common-depends-on
+    db:
+      condition: service_healthy
     redis:
       condition: service_healthy
     postgres:
@@ -118,6 +123,13 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
 
   redis:
     # Redis is limited to 7.2-bookworm due to licencing change

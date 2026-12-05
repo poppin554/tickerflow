@@ -1,0 +1,16 @@
+# Build context exclusions. Keep .git and .env out: the first is huge, the second is secret.
+.git
+.env
+venv
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Landing zone and logs are runtime data, not build inputs.
+data/
+logs/
+airflow/logs/
+config/
+
+# Screenshots and diagrams are read from GitHub, never copied into an image.
+*.png
