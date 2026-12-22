@@ -3,10 +3,10 @@ import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from airflow import DAG
 from airflow.operators.python import PythonOperator
 from airflow.utils.trigger_rule import TriggerRule
 
+from airflow import DAG
 from tickerflow.config import load_settings
 from tickerflow.extract import fetch_quote_with_fallback, save_to_parquet
 from tickerflow.load import load_to_postgres
@@ -16,6 +16,10 @@ logger = logging.getLogger(__name__)
 
 SYMBOLS = ["AAPL", "MSFT", "AMD"]
 FAILURE_LOG = Path(__file__).resolve().parent.parent / "logs" / "failures.jsonl"
+# All-or-nothing per run: a partial fetch must not publish a P&L over a
+# subset of the portfolio. Adding a symbol here is the deliberate way to
+# change that, not deleting a fetch task.
+MIN_QUOTES = len(SYMBOLS)
 
 
 def record_failure(context):
@@ -48,10 +52,10 @@ def fetch_and_save(symbol: str):
 def load_to_postgres_wrapper(**context):
     task_ids = [f"fetch_quote_{s}" for s in SYMBOLS]
     paths = [p for p in context["ti"].xcom_pull(task_ids=task_ids) if p]
-    if not paths:
+    if len(paths) < MIN_QUOTES:
         raise ValueError(
-            f"no quotes landed this run ({len(SYMBOLS)} symbols attempted) — "
-            "failing instead of publishing a P&L over stale prices"
+            f"only {len(paths)} of {len(SYMBOLS)} symbols landed this run "
+            f"({task_ids}) — refusing to publish a P&L over partial data"
         )
 
     db_url = load_settings().db_url

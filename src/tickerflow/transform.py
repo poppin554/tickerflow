@@ -1,11 +1,13 @@
 import logging
+
 import pandas as pd
 from sqlalchemy import create_engine
 
 logger = logging.getLogger(__name__)
 
+
 def get_pnl_report(db_url: str):
-    #Core functions
+    # Core functions
     engine = create_engine(db_url)
     query = """WITH latest_quotes AS (
     SELECT symbol, price, fetched_at,
@@ -23,16 +25,14 @@ def get_pnl_report(db_url: str):
     FROM holdings h
     JOIN latest_quotes lq ON lq.symbol = h.symbol AND lq.rn = 1
     ORDER BY unrealized_pnl DESC;"""
-    #End of core function
+    # End of core function
     try:
-        pnl_df = pd.read_sql(query,engine)
+        pnl_df = pd.read_sql(query, engine)
         logger.info(f"{len(pnl_df)} generated in PnL report.")
         return pnl_df
-    except Exception as error:
-        logger.exception(f"Failed to generate PnL report") 
-        #instead of logger.error because logger exception includes traceback .
+    except Exception:
+        # logger.exception includes the traceback, so no need for logger.error too.
+        logger.exception("Failed to generate PnL report")
         raise
     finally:
         engine.dispose()
-
-

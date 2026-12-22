@@ -1,6 +1,8 @@
-from unittest.mock import patch, Mock
-from tickerflow.extract import fetch_quote, fetch_quote_with_fallback, RateLimitError
+from unittest.mock import Mock, patch
+
 import pytest
+
+from tickerflow.extract import RateLimitError, fetch_quote, fetch_quote_with_fallback
 
 
 def test_fetch_quote_success():

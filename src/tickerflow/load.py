@@ -31,6 +31,11 @@ def _as_int(value) -> int:
     try:
         return int(value)
     except (TypeError, ValueError):
+        pass
+    try:
+        # yfinance returns volume as "123.0"; int() alone would drop it to 0
+        return int(float(value))
+    except (TypeError, ValueError):
         return 0
 
 

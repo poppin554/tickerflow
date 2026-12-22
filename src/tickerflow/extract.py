@@ -1,9 +1,10 @@
 import logging
-import requests
-import pandas as pd
 from datetime import datetime, timezone
 from pathlib import Path
 from time import sleep
+
+import pandas as pd
+import requests
 import yfinance as yf
 
 logger = logging.getLogger(__name__)

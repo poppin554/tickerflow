@@ -1,7 +1,7 @@
 import logging
+
 from tickerflow.config import load_settings
-from tickerflow.extract import fetchquotes
-from tickerflow.extract import save_to_parquet
+from tickerflow.extract import fetchquotes, save_to_parquet
 from tickerflow.load import load_to_postgres
 from tickerflow.transform import get_pnl_report
 

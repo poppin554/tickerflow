@@ -136,6 +136,7 @@ tickerflow/
 │   └── init.sql             # PostgreSQL schema initialization
 ├── scripts/
 │   ├── run_pipeline.py      # Pipeline entry point
+│   ├── apply_schema.py      # Apply db/init.sql (CI / local schema setup)
 │   └── manual_load_check.py # Load mock data for local checks
 ├── src/tickerflow/
 │   ├── extract.py           # Quote fetching and Parquet output
@@ -152,11 +153,14 @@ tickerflow/
 - The ```raw_quotes``` fetched by the designated API key can be found on psql or DBeaver. A successful pipeline run creates recent rows with a ```fetched_at``` timestamp
 
 ## Testing
-- Tests run against mocked provider responses to validate pipeline logic without consuming API quota
+Extraction tests use mocked provider responses, so they don't consume API quota. The load and P&L tests run against a real PostgreSQL database (created from `db/init.sql` per test), so the upsert/watermark behaviour and the PnL math are exercised end to end.
+
 ```
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 pytest tests/ -v
 ```
+
+Tests need a reachable PostgreSQL instance. By default they use the app's `DB_PASSWORD` and create/use a `tickerflow_test` database beside it; set `TICKERFLOW_TEST_DB_URL` to point elsewhere (CI does this against a service container).
 
 ## Expected Output
 ![Earnings for three tickers](Result.png)
