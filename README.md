@@ -137,6 +137,7 @@ tickerflow/
 ├── scripts/
 │   ├── run_pipeline.py      # Pipeline entry point
 │   ├── apply_schema.py      # Apply db/init.sql (CI / local schema setup)
+│   ├── pipeline_smoke.py    # Load -> Postgres -> P&L smoke for CI
 │   └── manual_load_check.py # Load mock data for local checks
 ├── src/tickerflow/
 │   ├── extract.py           # Quote fetching and Parquet output
@@ -153,7 +154,7 @@ tickerflow/
 - The ```raw_quotes``` fetched by the designated API key can be found on psql or DBeaver. A successful pipeline run creates recent rows with a ```fetched_at``` timestamp
 
 ## Testing
-Extraction tests use mocked provider responses, so they don't consume API quota. The load and P&L tests run against a real PostgreSQL database (created from `db/init.sql` per test), so the upsert/watermark behaviour and the PnL math are exercised end to end.
+Extraction tests use mocked provider responses, so they don't consume API quota. The load and P&L tests run against a real PostgreSQL database (created from `db/init.sql` per test), so the upsert/watermark behaviour and the PnL math are exercised end to end. The suite is 14 tests with a 60% coverage floor.
 
 ```
 pip install -r requirements.txt -r requirements-dev.txt
@@ -161,6 +162,8 @@ pytest tests/ -v
 ```
 
 Tests need a reachable PostgreSQL instance. By default they use the app's `DB_PASSWORD` and create/use a `tickerflow_test` database beside it; set `TICKERFLOW_TEST_DB_URL` to point elsewhere (CI does this against a service container).
+
+CI has two jobs. `test` runs the suite against a Postgres service with coverage and `ruff check .`. `pipeline` builds the image and runs `scripts/pipeline_smoke.py` inside it — save Parquet, load into Postgres, read the P&L back — so a green build has executed the data path, not just imported the code.
 
 ## Expected Output
 ![Earnings for three tickers](Result.png)
@@ -215,3 +218,9 @@ Tests need a reachable PostgreSQL instance. By default they use the app's `DB_PA
 
 **Why Docker Compose instead of one container?**
 - Postgres and the pipeline are two separate services with different lifecycles — the DB needs to be up and ready before the pipeline runs against it. Compose reflects how this is actually set up in practice, instead of cramming both into a single image.
+
+## Problems I hit and fixed
+
+- **Silent duplicate rows.** The load was append-only, so re-loading the same landed file doubled rows and nothing failed. Fixed with a unique `(symbol, fetched_at)` business key and an upsert, plus a per-symbol watermark so a re-run is a no-op. Covered by loading the same Parquet twice and asserting the row count doesn't move.
+- **The container started before Postgres was ready.** Compose had no healthcheck, so the pipeline could crash-loop against a refusing database. Fixed with a `pg_isready` healthcheck and `depends_on: condition: service_healthy`; the stack now goes db *Waiting* → *Healthy* → pipeline *Starting*.
+- **SQL with no test.** The P&L query had no coverage, so a broken join or latest-price selection would only surface in production. Fixed by seeding `holdings`/`raw_quotes` into a real Postgres and asserting the math, plus a CI job that runs the built image's load→P&L path against a service container.

@@ -1,3 +1,4 @@
 # Test and lint tooling. Not installed in the runtime image.
 pytest==9.1.1
+pytest-cov==7.1.0
 ruff

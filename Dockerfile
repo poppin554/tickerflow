@@ -10,5 +10,6 @@ COPY src/ src/
 RUN pip install -e .
 
 COPY scripts/ scripts/
+COPY db/ db/
 
 CMD ["python", "scripts/run_pipeline.py"]

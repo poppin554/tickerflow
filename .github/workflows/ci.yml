@@ -49,18 +49,46 @@ jobs:
       - name: Run tests against Postgres
         env:
           TICKERFLOW_TEST_DB_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/tickerflow_test
-        run: pytest tests/ -v
+        run: pytest tests/ -v --cov=tickerflow --cov-report=term-missing --cov-fail-under=60
 
       - name: Lint
         run: ruff check .
 
-  docker-build:
+  pipeline:
     runs-on: ubuntu-latest
     needs: test
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tickerflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Build Docker image
+      - name: Build pipeline image
         run: docker build -t tickerflow:ci .
+
+      - name: Apply schema in the image
+        run: |
+          docker run --rm --network host \
+            -e PGHOST=localhost -e PGPORT=5432 \
+            -e PGUSER=postgres -e PGPASSWORD=postgres -e PGDATABASE=tickerflow_test \
+            tickerflow:ci python scripts/apply_schema.py
+
+      - name: Run load -> P&L smoke in the image
+        run: |
+          docker run --rm --network host \
+            -e TICKERFLOW_TEST_DB_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/tickerflow_test \
+            tickerflow:ci python scripts/pipeline_smoke.py

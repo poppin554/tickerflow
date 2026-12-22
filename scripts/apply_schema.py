@@ -17,6 +17,7 @@ def main() -> None:
     try:
         with conn.cursor() as cur:
             cur.execute(Path("db/init.sql").read_text(encoding="utf-8"))
+        conn.commit()
     finally:
         conn.close()
 
