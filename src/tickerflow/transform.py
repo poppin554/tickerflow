@@ -9,6 +9,9 @@ logger = logging.getLogger(__name__)
 def get_pnl_report(db_url: str):
     # Core functions
     engine = create_engine(db_url)
+    # ROW_NUMBER() = 1 keeps the newest quote per symbol. DISTINCT ON (symbol)
+    # would do the same job but is Postgres-only; this shape stays portable and
+    # still returns every column for the holdings join below.
     query = """WITH latest_quotes AS (
     SELECT symbol, price, fetched_at,
            ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY fetched_at DESC) AS rn

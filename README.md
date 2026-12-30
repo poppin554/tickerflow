@@ -174,6 +174,7 @@ CI has two jobs. `test` runs the suite against a Postgres service with coverage 
 - ✅ Parquet landing zone
 - ✅ PostgreSQL loading
 - ✅ Portfolio P&L query
+- ✅ Data-quality checks between load and P&L (price > 0, volume >= 0, freshness < 6h, expected symbols, landed rows present in Postgres)
 - ✅ Dockerized local environment
 - ✅ Airflow orchestration
 - ✅ Automated tests and CI

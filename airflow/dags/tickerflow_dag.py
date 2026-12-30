@@ -10,6 +10,7 @@ from airflow import DAG
 from tickerflow.config import load_settings
 from tickerflow.extract import fetch_quote_with_fallback, save_to_parquet
 from tickerflow.load import load_to_postgres
+from tickerflow.quality import run_quality_checks
 from tickerflow.transform import get_pnl_report
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,18 @@ def load_to_postgres_wrapper(**context):
     return rows
 
 
+def quality_check_wrapper(**context):
+    task_ids = [f"fetch_quote_{s}" for s in SYMBOLS]
+    paths = [p for p in context["ti"].xcom_pull(task_ids=task_ids) if p]
+    results = run_quality_checks(
+        load_settings().db_url,
+        expected_symbols=SYMBOLS,
+        landed_files=paths,
+    )
+    logger.info("run summary: quality_passed=%d/%d", sum(r.passed for r in results), len(results))
+    return len(results)
+
+
 def pnl_report(**context):
     df = get_pnl_report(load_settings().db_url)
     logger.info("run summary: pnl_positions=%d", len(df))
@@ -99,9 +112,14 @@ with DAG(
         trigger_rule=TriggerRule.ALL_DONE,
     )
 
+    quality = PythonOperator(
+        task_id="quality_check",
+        python_callable=quality_check_wrapper,
+    )
+
     transform = PythonOperator(
         task_id="get_pnl_report",
         python_callable=pnl_report,
     )
 
-    fetch_tasks >> postgres >> transform
+    fetch_tasks >> postgres >> quality >> transform
