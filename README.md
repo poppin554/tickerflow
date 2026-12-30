@@ -154,7 +154,7 @@ tickerflow/
 - The ```raw_quotes``` fetched by the designated API key can be found on psql or DBeaver. A successful pipeline run creates recent rows with a ```fetched_at``` timestamp
 
 ## Testing
-Extraction tests use mocked provider responses, so they don't consume API quota. The load and P&L tests run against a real PostgreSQL database (created from `db/init.sql` per test), so the upsert/watermark behaviour and the PnL math are exercised end to end. The suite is 14 tests with a 60% coverage floor.
+Extraction tests use mocked provider responses, so they don't consume API quota. The load and P&L tests run against a real PostgreSQL database (created from `db/init.sql` per test), so the upsert/watermark behaviour and the PnL math are exercised end to end. The suite is 25 tests with a 60% coverage floor.
 
 ```
 pip install -r requirements.txt -r requirements-dev.txt
@@ -164,6 +164,10 @@ pytest tests/ -v
 Tests need a reachable PostgreSQL instance. By default they use the app's `DB_PASSWORD` and create/use a `tickerflow_test` database beside it; set `TICKERFLOW_TEST_DB_URL` to point elsewhere (CI does this against a service container).
 
 CI has two jobs. `test` runs the suite against a Postgres service with coverage and `ruff check .`. `pipeline` builds the image and runs `scripts/pipeline_smoke.py` inside it — save Parquet, load into Postgres, read the P&L back — so a green build has executed the data path, not just imported the code.
+
+## Scale
+
+`SCALE.md` records measured load → quality → P&L timings at 3, 25 and 100 symbols (synthetic quotes, local Postgres) and a 10,000-row row-by-row vs batch upsert comparison. At 100 symbols a run costs ~0.17 s with a 0.23 MB Python heap peak; the provider's 25 requests/day quota, not Postgres, is what breaks first.
 
 ## Expected Output
 ![Earnings for three tickers](Result.png)
@@ -178,19 +182,20 @@ CI has two jobs. `test` runs the suite against a Postgres service with coverage 
 - ✅ Dockerized local environment
 - ✅ Airflow orchestration
 - ✅ Automated tests and CI
+- ✅ Configurable symbol list (`TICKERFLOW_SYMBOLS`) and a measured scale report (`SCALE.md`)
 
 ## Roadmap
 - Show portfolio holdings through an application interface
 - Historical portfolio performance
 - Data-freshness and provider health-checks
-- Support for additional market-data sources and user-configurable symbols
+- Support for additional market-data sources (symbols are now configurable via `TICKERFLOW_SYMBOLS`)
 - Features to support scaling
 - Cloud deployment
 
 ## Limitations
 - Alpha Vantage's free tier API key has request limits
 - ```yfinance``` is an unofficial source and may change without notice
-- Current pipeline only runs a fixed set of symbols
+- Current pipeline runs a configurable symbol list (default `AAPL,MSFT,AMD`; set `TICKERFLOW_SYMBOLS` in `.env`), sequential fetches at 12 s apart — see `SCALE.md` for what breaks first at 100 symbols
 - Tickerflow currently reports PnL only in console, planned web dashboard interface.
 - No distributed processing (Use Apache Spark)
 - Single-machine execution, with more symbols need to distribute with Kubernetes or Celery
@@ -219,6 +224,9 @@ CI has two jobs. `test` runs the suite against a Postgres service with coverage 
 
 **Why Docker Compose instead of one container?**
 - Postgres and the pipeline are two separate services with different lifecycles — the DB needs to be up and ready before the pipeline runs against it. Compose reflects how this is actually set up in practice, instead of cramming both into a single image.
+
+**Why a fresh SQLAlchemy engine per stage instead of one shared engine?**
+- Each stage (`load_to_postgres`, `run_quality_checks`, `get_pnl_report`) creates and disposes its own engine, so it works standalone: each test builds a fresh schema, and each Airflow task runs in its own process, so a module-level engine would not be shared across tasks anyway. Measured in `SCALE.md`, one connection setup is ~35–40 ms; sharing an engine would save ~75 ms per run inside a single process. Not worth the coupling at this size.
 
 ## Problems I hit and fixed
 

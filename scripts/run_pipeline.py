@@ -16,7 +16,7 @@ logging.basicConfig(
 
 def main():
     settings = load_settings()
-    quotes = fetchquotes(symbols=["AMD","AAPL","MSFT"],api_key=settings.api_key)
+    quotes = fetchquotes(settings.symbols, settings.api_key)
     if not quotes:
         logger.error("No quotes fetched — aborting pipeline, nothing to save or load")
         return
@@ -25,7 +25,7 @@ def main():
         logger.error("Parquet save failed — aborting before database load")
         return
     load_to_postgres(filepath,settings.db_url)
-    run_quality_checks(settings.db_url, expected_symbols=["AMD","AAPL","MSFT"], landed_files=[filepath])
+    run_quality_checks(settings.db_url, expected_symbols=settings.symbols, landed_files=[filepath])
     pnl_df = get_pnl_report(settings.db_url)
     print(pnl_df)
     print(f"Saved {len(quotes)} quotes to {filepath}")

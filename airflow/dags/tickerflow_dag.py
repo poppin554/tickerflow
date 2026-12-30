@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -7,7 +8,7 @@ from airflow.operators.python import PythonOperator
 from airflow.utils.trigger_rule import TriggerRule
 
 from airflow import DAG
-from tickerflow.config import load_settings
+from tickerflow.config import DEFAULT_SYMBOLS, load_settings, parse_symbols
 from tickerflow.extract import fetch_quote_with_fallback, save_to_parquet
 from tickerflow.load import load_to_postgres
 from tickerflow.quality import run_quality_checks
@@ -15,7 +16,8 @@ from tickerflow.transform import get_pnl_report
 
 logger = logging.getLogger(__name__)
 
-SYMBOLS = ["AAPL", "MSFT", "AMD"]
+# Configured at DAG parse time; set TICKERFLOW_SYMBOLS="AAPL,MSFT,AMD,..." to change it.
+SYMBOLS = parse_symbols(os.environ.get("TICKERFLOW_SYMBOLS", DEFAULT_SYMBOLS))
 FAILURE_LOG = Path(__file__).resolve().parent.parent / "logs" / "failures.jsonl"
 # All-or-nothing per run: a partial fetch must not publish a P&L over a
 # subset of the portfolio. Adding a symbol here is the deliberate way to
